@@ -1,33 +1,76 @@
 import mongoose from "mongoose";
+import Product from "../models/Product.js";
 
-const productSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: [true, "name is required"], trim: true },
-    description: { type: String, trim: true, default: "" },
-    price: {
-      type: Number,
-      required: [true, "price is required"],
-      min: [0, "price must be >= 0"],
-    },
-    category: { type: String, required: [true, "category is required"], trim: true },
-    imageUrl: { type: String, trim: true, default: "" },
-    stock: { type: Number, min: [0, "stock must be >= 0"], default: 0 },
-    badge: { type: String, trim: true, default: "" }, // used by the React UI
+const FIELDS = ["name", "description", "price", "category", "imageUrl", "stock", "badge"];
+const pick = (body = {}) =>
+  Object.fromEntries(FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, body[f]]));
 
-    // NEW: the seller who created the product (not required, old products have none)
-    seller: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
-  },
-  {
-    timestamps: true,
-    toJSON: {
-      transform: (_doc, ret) => {
-        ret.id = ret._id.toString();
-        delete ret._id;
-        delete ret.__v;
-        return ret;
-      },
-    },
+const checkId = (id, res) => {
+  if (!mongoose.isValidObjectId(id)) {
+    res.status(400).json({ message: "Invalid product ID" });
+    return false;
   }
-);
+  return true;
+};
 
-export default mongoose.model("Product", productSchema);
+// id تاع المستخدم الحالي (من الـJWT اللي حطو الـmiddleware في req.user)
+const currentUserId = (req) =>
+  String(req.user?.id || req.user?._id || req.userId || "");
+
+// البائع يقدر يعدل/يمسح غير منتجاتو. المنتجات القديمة (بلا seller) تبقى مسموحة.
+const canModify = (product, req, res) => {
+  if (product.seller && String(product.seller) !== currentUserId(req)) {
+    res.status(403).json({ message: "You can only modify your own products" });
+    return false;
+  }
+  return true;
+};
+
+export async function getProducts(_req, res) {
+  const products = await Product.find().sort({ createdAt: 1 });
+  res.status(200).json(products);
+}
+
+export async function getProduct(req, res) {
+  if (!checkId(req.params.id, res)) return;
+  const product = await Product.findById(req.params.id);
+  if (!product) return res.status(404).json({ message: "Product not found" });
+  res.status(200).json(product);
+}
+
+export async function createProduct(req, res) {
+  const product = await Product.create({
+    ...pick(req.body),
+    seller: currentUserId(req) || null,
+  });
+  res.status(201).json(product);
+}
+
+export async function updateProduct(req, res) {
+  if (!checkId(req.params.id, res)) return;
+  const data = pick(req.body);
+  if (Object.keys(data).length === 0) {
+    return res.status(400).json({ message: "No valid fields to update" });
+  }
+
+  const existing = await Product.findById(req.params.id);
+  if (!existing) return res.status(404).json({ message: "Product not found" });
+  if (!canModify(existing, req, res)) return;
+
+  const product = await Product.findByIdAndUpdate(req.params.id, data, {
+    new: true,
+    runValidators: true,
+  });
+  res.status(200).json(product);
+}
+
+export async function deleteProduct(req, res) {
+  if (!checkId(req.params.id, res)) return;
+
+  const existing = await Product.findById(req.params.id);
+  if (!existing) return res.status(404).json({ message: "Product not found" });
+  if (!canModify(existing, req, res)) return;
+
+  await existing.deleteOne();
+  res.status(200).json({ message: "Product deleted" });
+}
