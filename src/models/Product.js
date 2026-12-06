@@ -13,11 +13,13 @@ const productSchema = new mongoose.Schema(
     imageUrl: { type: String, trim: true, default: "" },
     stock: { type: Number, min: [0, "stock must be >= 0"], default: 0 },
     badge: { type: String, trim: true, default: "" }, // used by the React UI
+
+    // NEW: the seller who created the product (not required, old products have none)
+    seller: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
   {
-    timestamps: true, // timestamps option adds createdAt and updatedAt fields to the schema
+    timestamps: true,
     toJSON: {
-      // Return `id` instead of `_id` so the React cart (item.id) works unchanged
       transform: (_doc, ret) => {
         ret.id = ret._id.toString();
         delete ret._id;

@@ -12,6 +12,7 @@ const userSchema = new mongoose.Schema(
     },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ["customer", "seller"], default: "customer" },
+    commercialRegister: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
   },
   {
     timestamps: true,

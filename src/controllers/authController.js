@@ -4,9 +4,11 @@ import User from "../models/User.js";
 import { isSellerEmail } from "../utils/roles.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// صيغة السجل التجاري الجزائري القياسية (رقم الولاية من 01 لـ 58 + حرف A أو B + 7 أرقام)
+const RC_REGEX = /^(0[1-9]|[1-4][0-9]|5[0-8])[AB]\d{7}$/i;
 
 export async function register(req, res) {
-  const { name, email, password, role: requestedRole } = req.body || {};
+  const { name, email, password, role: requestedRole, commercialRegister } = req.body || {};
 
   if (!name || !email || !password) {
     return res.status(400).json({ message: "name, email and password are required" });
@@ -23,19 +25,50 @@ export async function register(req, res) {
     return res.status(400).json({ message: 'role must be "customer" or "seller"' });
   }
 
+  // التحقق من دور المستخدم وشرط السجل التجاري النظامي للبائعين الجدد
+  let role = "customer";
+  let cleanRC = undefined;
+
+  if (isSellerEmail(email)) {
+    role = "seller";
+  } else if (requestedRole === "seller") {
+    if (!commercialRegister) {
+      return res.status(400).json({
+        message: "رقم السجل التجاري إجباري لتسجيل حساب بائع",
+      });
+    }
+
+    cleanRC = String(commercialRegister).trim().toUpperCase();
+    if (!RC_REGEX.test(cleanRC)) {
+      return res.status(400).json({
+        message: "رقم السجل التجاري غير صالح. الصيغة المطلوبة: رقم الولاية + A أو B + 7 أرقام (مثال: 16A1234567)",
+      });
+    }
+    role = "seller";
+  }
+
   const exists = await User.findOne({ email: String(email).toLowerCase() });
   if (exists) {
     return res.status(409).json({ message: "Email already registered" });
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  // The account type chosen at sign-up (emails listed in SELLER_EMAILS are always sellers)
-  const role = requestedRole === "seller" || isSellerEmail(email) ? "seller" : "customer";
+
   try {
-    const user = await User.create({ name, email, passwordHash, role });
+    const user = await User.create({
+      name,
+      email,
+      passwordHash,
+      role,
+      commercialRegister: role === "seller" ? cleanRC : undefined,
+    });
     return res.status(201).json({ message: "User registered", user });
   } catch (err) {
     if (err.code === 11000) {
+      // التحقق إذا كان الخطأ بسبب تكرار السجل التجاري أو البريد الإلكتروني
+      if (err.keyPattern && err.keyPattern.commercialRegister) {
+        return res.status(409).json({ message: "رقم السجل التجاري مستخدم مسبقاً لحساب آخر" });
+      }
       return res.status(409).json({ message: "Email already registered" });
     }
     throw err;

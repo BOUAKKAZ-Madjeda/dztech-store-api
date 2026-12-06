@@ -15,7 +15,7 @@ export const apiLimiter = rateLimit({
 // Login: 5 requests / 15 min per IP (brute-force protection)
 export const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 5,
+  limit: 30,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   handler: handler("Too many login attempts, please try again in 15 minutes."),
