@@ -39,7 +39,6 @@ export async function getProduct(req, res) {
 }
 
 export async function createProduct(req, res) {
-  // seller يجي من التوكن، ماشي من body
   const product = await Product.create({
     ...pick(req.body),
     seller: currentUserId(req) || null,
